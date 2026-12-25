@@ -517,3 +517,56 @@ if [[ -f "$PROGRAM_CS" ]]; then
 else
     echo "[SKIPPED Program.cs] Program.cs not found."
 fi
+
+# 6. Include folders in *.csproj so empty folders appear as solid folders in Visual Studio
+if [[ -n "$CSPROJ_FILE" ]]; then
+    FOLDERS_TO_ADD=()
+    for dir in "${DIRECTORIES[@]}"; do
+        win_dir="${dir//\//\\}"
+        if ! grep -qiE "Include=\"${win_dir//\\/\\\\}\\\?\"" "$CSPROJ_FILE" && ! grep -qiE "Include=\"${dir}/?\"" "$CSPROJ_FILE"; then
+            FOLDERS_TO_ADD+=("${win_dir}\\")
+        fi
+    done
+
+    if [[ ${#FOLDERS_TO_ADD[@]} -gt 0 ]]; then
+        if command -v python3 >/dev/null 2>&1; then
+            python3 - "$CSPROJ_FILE" "${FOLDERS_TO_ADD[@]}" <<'PYEOF'
+import sys
+import xml.etree.ElementTree as ET
+
+csproj_path = sys.argv[1]
+folders = sys.argv[2:]
+
+tree = ET.parse(csproj_path)
+root = tree.getroot()
+
+folder_group = None
+for ig in root.findall("ItemGroup"):
+    if ig.find("Folder") is not None:
+        folder_group = ig
+        break
+
+if folder_group is None:
+    folder_group = ET.SubElement(root, "ItemGroup")
+
+for f in folders:
+    el = ET.SubElement(folder_group, "Folder")
+    el.set("Include", f)
+
+ET.indent(tree, space="  ")
+tree.write(csproj_path, encoding="utf-8", xml_declaration=False)
+PYEOF
+        else
+            # Fallback: insert ItemGroup before </Project>
+            ITEM_GROUP="  <ItemGroup>\n"
+            for f in "${FOLDERS_TO_ADD[@]}"; do
+                ITEM_GROUP+="    <Folder Include=\"$f\" />\n"
+            done
+            ITEM_GROUP+="  </ItemGroup>\n"
+            sed -i "s|</Project>|${ITEM_GROUP}</Project>|" "$CSPROJ_FILE"
+        fi
+        echo "[UPDATED csproj ] Added ${#FOLDERS_TO_ADD[@]} folder(s) to $(basename "$CSPROJ_FILE")."
+    else
+        echo "[SKIPPED csproj ] All folders already included in $(basename "$CSPROJ_FILE")."
+    fi
+fi

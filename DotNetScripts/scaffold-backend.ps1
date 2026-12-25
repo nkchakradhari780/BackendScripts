@@ -528,3 +528,41 @@ if (Test-Path $programCs) {
 } else {
     Write-Host "[SKIPPED Program.cs] Program.cs not found." -ForegroundColor DarkGray
 }
+
+# 6. Include folders in *.csproj so empty folders appear as solid folders in Visual Studio
+if ($csproj) {
+    [xml]$csprojXml = Get-Content -Path $csproj.FullName -Raw
+    $existingFolders = @()
+    foreach ($ig in $csprojXml.Project.ItemGroup) {
+        if ($ig.Folder) {
+            foreach ($f in $ig.Folder) {
+                $existingFolders += ($f.Include -replace '/', '\').TrimEnd('\')
+            }
+        }
+    }
+
+    $foldersToAdd = @()
+    foreach ($dir in $directories) {
+        $normalized = ($dir -replace '/', '\').TrimEnd('\')
+        if ($existingFolders -notcontains $normalized) {
+            $foldersToAdd += "$normalized\"
+        }
+    }
+
+    if ($foldersToAdd.Count -gt 0) {
+        $folderGroup = $csprojXml.Project.ItemGroup | Where-Object { $_.Folder } | Select-Object -First 1
+        if (-not $folderGroup) {
+            $folderGroup = $csprojXml.CreateElement("ItemGroup")
+            $csprojXml.Project.AppendChild($folderGroup) | Out-Null
+        }
+        foreach ($folderInclude in $foldersToAdd) {
+            $folderEl = $csprojXml.CreateElement("Folder")
+            $folderEl.SetAttribute("Include", $folderInclude)
+            $folderGroup.AppendChild($folderEl) | Out-Null
+        }
+        $csprojXml.Save($csproj.FullName)
+        Write-Host "[UPDATED csproj ] Added $($foldersToAdd.Count) folder(s) to $($csproj.Name)." -ForegroundColor Green
+    } else {
+        Write-Host "[SKIPPED csproj ] All folders already included in $($csproj.Name)." -ForegroundColor DarkGray
+    }
+}
