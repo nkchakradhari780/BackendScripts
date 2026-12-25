@@ -481,3 +481,39 @@ EOF
 
 echo ""
 echo "Scaffolding complete for '$PROJECT_NAME'."
+
+# 4. Install required NuGet packages
+if [[ -n "$CSPROJ_FILE" ]]; then
+    echo ""
+    echo "Installing required NuGet packages..."
+    PACKAGES=(
+        "Npgsql.EntityFrameworkCore.PostgreSQL"
+        "Microsoft.EntityFrameworkCore.Design"
+        "Microsoft.EntityFrameworkCore.Tools"
+        "Microsoft.AspNetCore.Authentication.JwtBearer"
+        "BCrypt.Net-Next"
+        "DotNetEnv"
+        "Swashbuckle.AspNetCore"
+        "Swashbuckle.AspNetCore.SwaggerUI"
+    )
+    for pkg in "${PACKAGES[@]}"; do
+        dotnet add "$CSPROJ_FILE" package "$pkg"
+    done
+else
+    echo ""
+    echo "[SKIPPED PACKAGES] No *.csproj file found in $ROOT."
+fi
+
+# 5. Configure Swagger in Program.cs instead of OpenAPI
+PROGRAM_CS="$ROOT/Program.cs"
+if [[ -f "$PROGRAM_CS" ]]; then
+    if grep -q "AddSwaggerGen" "$PROGRAM_CS"; then
+        echo "[SKIPPED Program.cs] Swagger already configured."
+    else
+        sed -i 's/builder\.Services\.AddOpenApi();/builder.Services.AddEndpointsApiExplorer();\nbuilder.Services.AddSwaggerGen();/g' "$PROGRAM_CS"
+        sed -i 's/app\.MapOpenApi();/app.UseSwagger();\napp.UseSwaggerUI();/g' "$PROGRAM_CS"
+        echo "[UPDATED Program.cs] Configured Swagger instead of OpenAPI."
+    fi
+else
+    echo "[SKIPPED Program.cs] Program.cs not found."
+fi

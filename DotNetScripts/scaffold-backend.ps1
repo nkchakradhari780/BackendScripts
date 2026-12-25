@@ -490,3 +490,41 @@ foreach ($relPath in $files.Keys) {
 
 Write-Host ""
 Write-Host "Scaffolding complete for '$projectName'." -ForegroundColor Cyan
+
+# 4. Install required NuGet packages
+if ($csproj) {
+    Write-Host ""
+    Write-Host "Installing required NuGet packages..." -ForegroundColor Cyan
+    $packages = @(
+        "Npgsql.EntityFrameworkCore.PostgreSQL",
+        "Microsoft.EntityFrameworkCore.Design",
+        "Microsoft.EntityFrameworkCore.Tools",
+        "Microsoft.AspNetCore.Authentication.JwtBearer",
+        "BCrypt.Net-Next",
+        "DotNetEnv",
+        "Swashbuckle.AspNetCore",
+        "Swashbuckle.AspNetCore.SwaggerUI"
+    )
+    foreach ($pkg in $packages) {
+        dotnet add $csproj.FullName package $pkg
+    }
+} else {
+    Write-Host ""
+    Write-Host "[SKIPPED PACKAGES] No *.csproj file found in $root." -ForegroundColor Yellow
+}
+
+# 5. Configure Swagger in Program.cs instead of OpenAPI
+$programCs = Join-Path $root "Program.cs"
+if (Test-Path $programCs) {
+    $content = Get-Content -Path $programCs -Raw
+    if ($content -match "AddSwaggerGen") {
+        Write-Host "[SKIPPED Program.cs] Swagger already configured." -ForegroundColor DarkGray
+    } else {
+        $content = $content -replace 'builder\.Services\.AddOpenApi\(\);', "builder.Services.AddEndpointsApiExplorer();`r`nbuilder.Services.AddSwaggerGen();"
+        $content = $content -replace 'app\.MapOpenApi\(\);', "app.UseSwagger();`r`napp.UseSwaggerUI();"
+        Set-Content -Path $programCs -Value $content -Encoding UTF8 -NoNewline
+        Write-Host "[UPDATED Program.cs] Configured Swagger instead of OpenAPI." -ForegroundColor Green
+    }
+} else {
+    Write-Host "[SKIPPED Program.cs] Program.cs not found." -ForegroundColor DarkGray
+}
